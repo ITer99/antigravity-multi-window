@@ -1,11 +1,21 @@
 'use strict';
 
 function installSidebarMenu({ ipcRenderer, window, isMainFrame, route, channel }) {
-  if (!isMainFrame || !/^https:\/\/127\.0\.0\.1:\d+$/.test(window.location.origin)) return;
+  if (!isMainFrame || !/^https?:\/\/127\.0\.0\.1:\d+$/.test(window.location.origin)) return;
   const document = window.document;
-  const menuSelector = '[role="menu"][data-open], #ag-context-menu.is-open';
+  const viewerMenuSelector = '[data-testid="ag-sidebar-session-context-menu"]';
+  const menuSelector = `[role="menu"][data-open], #ag-context-menu.is-open, ${viewerMenuSelector}`;
   let stopWaiting = () => {};
   let addedItems = [];
+
+  function findMenus(includeViewer) {
+    const menus = [...document.querySelectorAll(menuSelector)];
+    if (!includeViewer) return menus;
+    const host = document.getElementById('ag-context-menu-hub-host');
+    const viewerMenu = host?.shadowRoot?.querySelector(viewerMenuSelector);
+    if (viewerMenu) menus.unshift(viewerMenu);
+    return menus;
+  }
 
   function appendActions(menu, path, template) {
     const createItem = (label, otherDisplay) => {
@@ -22,7 +32,7 @@ function installSidebarMenu({ ipcRenderer, window, isMainFrame, route, channel }
         event.stopPropagation();
         if (!event.isTrusted || !menu.matches(menuSelector)) return;
         menu.dispatchEvent(new window.KeyboardEvent('keydown', {
-          key: 'Escape', code: 'Escape', bubbles: true, cancelable: true,
+          key: 'Escape', code: 'Escape', bubbles: true, cancelable: true, composed: true,
         }));
         ipcRenderer.send(channel, path, otherDisplay);
       });
@@ -34,9 +44,11 @@ function installSidebarMenu({ ipcRenderer, window, isMainFrame, route, channel }
       : '在 Antigravity 新窗口中打开';
     addedItems = [createItem(label, false)];
     if (window.screen.isExtended) addedItems.push(createItem('在另一块显示器中打开', true));
-    const tail = menu.id === 'ag-context-menu' ? menu.querySelector('[role="separator"], .ag-ctx-hint') : null;
+    const tail = menu.id === 'ag-context-menu'
+      ? menu.querySelector('[role="separator"], .ag-ctx-hint')
+      : menu.matches(viewerMenuSelector) ? menu.querySelector('.ag-cm-sep') : null;
     for (const item of addedItems) menu.insertBefore(item, tail);
-    if (menu.id === 'ag-context-menu') {
+    if (menu.id === 'ag-context-menu' || menu.matches(viewerMenuSelector)) {
       const bounds = menu.getBoundingClientRect();
       if (bounds.bottom > window.innerHeight - 8) {
         menu.style.top = Math.max(8, window.innerHeight - bounds.height - 8) + 'px';
@@ -63,11 +75,12 @@ function installSidebarMenu({ ipcRenderer, window, isMainFrame, route, channel }
       : project?.querySelector('[data-testid="project-header-actions"] a[href^="/?project="]')?.getAttribute('href');
     if (!route.test(path ?? '') || (row && row.getAttribute('data-cascade-id') !== path.slice(3))) return;
 
-    const initial = new Map([...document.querySelectorAll(menuSelector)].map((menu) => [menu, menu.firstElementChild]));
+    const initial = new Map(findMenus(Boolean(row)).map((menu) => [menu, menu.firstElementChild]));
     let fallback;
     const observer = new window.MutationObserver(() => {
-      const menu = [...document.querySelectorAll(menuSelector)].find((candidate) => {
+      const menu = findMenus(Boolean(row)).find((candidate) => {
         if (initial.has(candidate) && initial.get(candidate) === candidate.firstElementChild) return false;
+        if (candidate.matches(viewerMenuSelector)) return Boolean(row);
         if (candidate.id === 'ag-context-menu') {
           return Boolean(row && [...candidate.querySelectorAll('[role="menuitem"]')].some(
             (item) => /复制对话标题|copy conversation title/i.test(item.textContent),

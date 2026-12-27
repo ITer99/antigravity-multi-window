@@ -56,7 +56,7 @@ test('invalid routes and non-local frames never reach the native window factory'
   assert.equal(calls.length, 0);
 });
 
-function renderer() {
+function renderer(windowOrigin = origin, isMainFrame = true) {
   const listeners = {};
   const open = [];
   const timers = new Map();
@@ -64,7 +64,7 @@ function renderer() {
   let callback;
   let nextTimer = 0;
   const window = {
-    location: { origin }, screen: { isExtended: false }, innerHeight: 900,
+    location: { origin: windowOrigin }, screen: { isExtended: false }, innerHeight: 900,
     addEventListener: (event, fn) => { listeners[event] = fn; },
     setTimeout: (fn, ms) => { const id = ++nextTimer; timers.set(id, { fn, ms }); return id; },
     clearTimeout: (id) => timers.delete(id),
@@ -73,25 +73,27 @@ function renderer() {
     document: {
       body: {},
       querySelectorAll: () => open,
+      getElementById: () => null,
       createElement: () => ({ style: {}, setAttribute() {}, contains() { return false; }, remove() {},
         addEventListener(type, fn) { this[type] = fn; } }),
     },
   };
-  installSidebarMenu({ ipcRenderer: { send: (...args) => sent.push(args) }, window, isMainFrame: true, route: ROUTE, channel: CHANNEL });
+  installSidebarMenu({ ipcRenderer: { send: (...args) => sent.push(args) }, window, isMainFrame, route: ROUTE, channel: CHANNEL });
   const event = (target, extra) => ({ isTrusted: true, target,
     preventDefault() { throw Error('Original event was intercepted'); },
     stopPropagation() { throw Error('Original event propagation was stopped'); }, ...extra });
-  return { open, timers, sent, update: () => callback?.(),
+  return { open, timers, sent, listeners, update: () => callback?.(),
     rightClick: (target, extra) => listeners.contextmenu(event(target, extra)), window };
 }
 
-function mockMenu(id, selectors, originalItems) {
+function mockMenu(id, selectors, originalItems, isViewerMenu = false) {
   return {
     id, firstElementChild: originalItems[0], list: [...originalItems],
-    querySelectorAll: () => originalItems, matches: () => true,
+    querySelectorAll: () => originalItems,
+    matches: (selector) => selector !== '[data-testid="ag-sidebar-session-context-menu"]' || isViewerMenu,
     querySelector: (selector) => selectors[selector] ?? null,
     insertBefore(item, anchor) { this.list.splice(anchor ? this.list.indexOf(anchor) : this.list.length, 0, item); },
-    dispatchEvent(event) { this.dismissKey = event.key; },
+    dispatchEvent(event) { this.dismissKey = event.key; this.dismissComposed = event.composed; },
     getBoundingClientRect: () => ({ bottom: 600, height: 100 }),
   };
 }
@@ -124,6 +126,37 @@ test('conversation add-on preserves the existing custom menu and its original ac
   assert.deepEqual(view.sent, [[CHANNEL, '/c/chat-2', false]]);
 });
 
+test('conversation actions go into the Context Viewer shadow menu when both menus exist', () => {
+  const view = renderer();
+  view.window.screen.isExtended = true;
+  const link = { getAttribute: () => '/c/chat-2' };
+  const row = { querySelector: (selector) => selector.includes('href') ? link : null, getAttribute: () => 'chat-2' };
+  const node = { closest: (selector) => selector.includes('conversation-row') ? row : null };
+  const copy = { textContent: '复制对话标题', className: 'ag-ctx-item' };
+  const suiteMenu = mockMenu('ag-context-menu', {
+    '[role="menuitem"]:not([aria-disabled="true"])': copy,
+  }, [copy]);
+  const status = { textContent: '设置状态', className: 'ag-cm-item' };
+  const divider = {};
+  const more = { textContent: '更多原生选项' };
+  const viewerMenu = mockMenu('', {
+    '[role="menuitem"]:not([aria-disabled="true"])': status,
+    '.ag-cm-sep': divider,
+  }, [status, divider, more], true);
+
+  view.rightClick(node);
+  view.open.push(suiteMenu);
+  view.window.document.getElementById = () => ({ shadowRoot: { querySelector: () => viewerMenu } });
+  view.update();
+  assert.deepEqual(suiteMenu.list, [copy]);
+  assert.deepEqual(viewerMenu.list.map((item) => item.textContent),
+    ['设置状态', '在 Antigravity 新窗口中打开', '在另一块显示器中打开', undefined, '更多原生选项']);
+  viewerMenu.list[2].click({ isTrusted: true, stopPropagation() {} });
+  assert.equal(viewerMenu.dismissKey, 'Escape');
+  assert.equal(viewerMenu.dismissComposed, true);
+  assert.deepEqual(view.sent, [[CHANNEL, '/c/chat-2', true]]);
+});
+
 test('project right click opens and extends the original project options', () => {
   const view = renderer();
   const old = { textContent: '置顶项目', className: 'agy-overlay-item' };
@@ -143,6 +176,14 @@ test('project right click opens and extends the original project options', () =>
   assert.equal(menu.list[1].textContent, '在 Antigravity 新窗口中新建对话');
   menu.list[1].click({ isTrusted: true, stopPropagation() {} });
   assert.deepEqual(view.sent, [[CHANNEL, '/?project=p-1', false]]);
+});
+
+test('only the top frame on the local Hub can register the sidebar menu listeners', () => {
+  assert.equal(typeof renderer('http://127.0.0.1:9105').listeners.contextmenu, 'function');
+  assert.equal(typeof renderer(origin).listeners.contextmenu, 'function');
+  assert.deepEqual(renderer('http://127.0.0.2:9105').listeners, {});
+  assert.deepEqual(renderer('http://127.0.0.1.example.test:9105').listeners, {});
+  assert.deepEqual(renderer('http://127.0.0.1:9105', false).listeners, {});
 });
 
 test('patch requires one known hook point and generated scripts compile', () => {

@@ -9,7 +9,7 @@ const { readArchive, replacePackedFiles } = require('./asar.cjs');
 const { CHANNEL, ROUTE } = require('./host.cjs');
 const { installSidebarMenu } = require('./preload.cjs');
 
-const VERSION = '2.38.0';
+const SUPPORTED_VERSIONS = ['2.38.0', '2.40.0', '2.43.1'];
 const MARKER = 'Antigravity Multi-Window 0.2.0';
 const UTILS = 'dist/utils.js';
 const PRELOAD = 'dist/preload.js';
@@ -40,21 +40,44 @@ function buildSources(utils, preload) {
   };
 }
 
+function verifyHostAnchors(utils, preload) {
+  const mainAnchors = [
+    'function createWindow(', 'function isLocalHubTopFrame(', 'function resolveActiveLsBaseUrl(',
+    'const electron_1 = require("electron");', 'const windowState_1 = require("./windowState");',
+  ];
+  const preloadAnchors = [
+    'const electron_1 = require("electron");', 'electron_1.ipcRenderer', 'electron_1.contextBridge.exposeInMainWorld(',
+  ];
+  for (const [file, source, anchors] of [[UTILS, utils, mainAnchors], [PRELOAD, preload, preloadAnchors]]) {
+    for (const anchor of anchors) {
+      if (!source.includes(anchor)) throw Error(`宿主关键锚点缺失：${file} (${anchor})`);
+    }
+  }
+}
+
 const hash = (contents) => crypto.createHash('sha256').update(contents).digest('hex');
 
 function stage() {
-  const input = process.argv[2] ?? path.join(process.env.LOCALAPPDATA, 'Programs', 'Antigravity', 'resources', 'app.asar');
-  const output = path.resolve(process.argv[3] ?? path.join(__dirname, 'build'));
+  const [input = path.join(process.env.LOCALAPPDATA, 'Programs', 'Antigravity', 'resources', 'app.asar'),
+    outputDirectory = path.join(__dirname, 'build'), expectedVersion, expectedHash] = process.argv.slice(2);
+  const output = path.resolve(outputDirectory);
   if (fs.existsSync(output)) throw Error('输出目录已存在，请另选目录。');
 
   const original = fs.readFileSync(input);
+  const originalHash = hash(original);
+  const verifyOriginal = expectedVersion !== undefined || expectedHash !== undefined;
+  if (verifyOriginal && originalHash !== expectedHash) throw Error('Original SHA-256 does not match the verified profile.');
   const archive = readArchive(original);
   const pkg = JSON.parse(archive.readFile('package.json'));
-  if (pkg.name !== 'antigravity' || pkg.version !== VERSION) {
-    throw Error('当前只支持 Antigravity 独立客户端 ' + VERSION + '。');
+  if (pkg.name !== 'antigravity' || !SUPPORTED_VERSIONS.includes(pkg.version)) {
+    throw Error('当前只支持 Antigravity 独立客户端 ' + SUPPORTED_VERSIONS.join('、') + '。');
   }
+  if (verifyOriginal && pkg.version !== expectedVersion) throw Error('ASAR version does not match the executable version.');
 
-  const sources = buildSources(archive.readFile(UTILS).toString('utf8'), archive.readFile(PRELOAD).toString('utf8'));
+  const utils = archive.readFile(UTILS).toString('utf8');
+  const preload = archive.readFile(PRELOAD).toString('utf8');
+  verifyHostAnchors(utils, preload);
+  const sources = buildSources(utils, preload);
   for (const [file, source] of Object.entries(sources)) new vm.Script(source, { filename: file });
   const replacements = Object.fromEntries(Object.entries(sources).map(([key, value]) => [key, Buffer.from(value)]));
   const candidate = replacePackedFiles(original, replacements);
@@ -63,12 +86,11 @@ function stage() {
     if (!verified.readFile(file).equals(expected)) throw Error('构建后检查失败：' + file);
   }
 
-  const originalHash = hash(original);
   if (hash(fs.readFileSync(input)) !== originalHash) throw Error('构建期间客户端归档已发生变化。');
   fs.mkdirSync(output);
   fs.writeFileSync(path.join(output, 'app.asar'), candidate, { flag: 'wx' });
   fs.writeFileSync(path.join(output, 'manifest.json'), JSON.stringify({
-    antigravityVersion: VERSION, originalHash, stagedHash: hash(candidate), changedEntries: Object.keys(sources),
+    antigravityVersion: pkg.version, originalHash, stagedHash: hash(candidate), changedEntries: Object.keys(sources),
   }, null, 2) + '\n', { flag: 'wx' });
   console.log('已生成并验证 ' + path.join(output, 'app.asar'));
 }

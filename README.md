@@ -14,19 +14,51 @@
 
 ## 兼容性
 
-- Windows 上的 **Antigravity 2.38.0 独立客户端**。
+- Windows 上的 **Antigravity 2.38.0、2.40.0 和 2.43.1 独立客户端**。
 - Node.js 22 或更新版本，以及 PowerShell。
-- 目前按该版本的菜单结构和应用归档生成补丁。Antigravity 更新后，需要等对应版本支持再重新构建。
+- 自动修补仅支持 `auto-compatibility.json` 中登记的原包，目前包含 2.40.0 和 2.43.1。2.38.0 可以使用下文的手工构建方式。
+- 无法保证未来所有版本兼容。同一个版本号也可能对应不同的原包。新版本或不同原包必须先核验 SHA-256、窗口注册点、预加载接口及实际开窗行为，再登记到兼容表。
 
-## 从源码安装
+## 快速开始
 
-在 PowerShell 中运行以下命令。构建需要本机已安装 Antigravity。
+在 PowerShell 中克隆仓库。已有本地仓库时，直接进入仓库目录。
 
 ```powershell
 git clone https://github.com/ITer99/antigravity-multi-window.git
 cd antigravity-multi-window
-npm.cmd test
-npm.cmd run stage
+```
+
+### 自动修补
+
+脚本会等 Antigravity 和托盘进程自然退出，再检查版本、原包和补丁。看到安装成功或已安装的提示后，照常打开 Antigravity，在侧栏会话上用右键菜单验证开窗。
+
+```powershell
+# 检查并修补一次，完成后退出
+.\auto-patch.ps1
+
+# 在当前 PowerShell 窗口持续检查，按 Ctrl+C 停止
+.\auto-patch.ps1 -Watch
+
+# 自定义 Antigravity 安装目录
+.\auto-patch.ps1 -Watch -AppDirectory 'D:\Apps\Antigravity'
+```
+
+`-Watch` 由你从前台启动，默认每 5 秒检查一次，可用 `-PollSeconds` 调整。它没有自启项、服务或计划任务。检测到已验证的原包时，脚本从该原包重新构建。检测到当前补丁已安装且备份校验通过时，直接保留。遇到未知版本、未知原包、关键锚点不匹配或校验失败时，脚本会输出原因并停止。
+
+安装前先把原包备份到客户端的 `resources\app.asar.multi-window-<原包 SHA-256 前 12 位>.bak`，并校验完整 SHA-256。正式归档以同目录文件原子替换。如果替换后的校验失败，脚本尝试恢复并校验替换前的归档，然后报错停止。如果无法验证回滚结果，错误信息会给出保留的恢复副本位置。
+
+需要还原时，先按 Ctrl+C 结束正在运行的 `-Watch`，再执行以下命令。还原也会等待客户端自然退出，只接受当前构建和已验证的原包备份。手工安装的旧补丁可以用它原来的构建清单按下文卸载。
+
+```powershell
+.\auto-patch.ps1 -Restore
+```
+
+### 手动构建和安装
+
+构建需要本机已安装 Antigravity，并且默认从原版 `app.asar` 读取。已有补丁时，可将经过校验的原包备份作为构建输入。
+
+```powershell
+node stage.cjs
 ```
 
 完全退出 Antigravity，再运行安装脚本。脚本会检查已安装归档和候选包的 SHA-256，在客户端的 `resources` 目录备份原包。完成后，从平时的入口重新打开 Antigravity。
@@ -35,14 +67,14 @@ npm.cmd run stage
 .\install.ps1
 ```
 
-使用自定义安装目录时，构建和安装需要指向同一份客户端：
+自定义安装目录时，构建和安装需要指向同一份客户端。
 
 ```powershell
-npm.cmd run stage -- "D:\Apps\Antigravity\resources\app.asar"
+node stage.cjs 'D:\Apps\Antigravity\resources\app.asar'
 .\install.ps1 -AppDirectory "D:\Apps\Antigravity"
 ```
 
-## 卸载
+### 卸载手动安装的补丁
 
 保留安装时使用的 `build/manifest.json`。完全退出 Antigravity 后，恢复原包并重新打开客户端：
 
@@ -51,6 +83,10 @@ npm.cmd run stage -- "D:\Apps\Antigravity\resources\app.asar"
 ```
 
 如果安装时指定过 `-AppDirectory`，卸载时也指定相同目录。安装脚本仅恢复与这次构建相符的归档，宿主更新后会拒绝覆盖新版文件。
+
+## 测试
+
+在仓库目录运行 `node --test` 或 `npm.cmd test`。Windows 集成测试在临时目录构造模拟客户端，验证初次安装、更新、补丁覆盖、重复运行、拒绝不兼容、备份校验、失败回滚和等待退出。测试使用 Windows 自带的 64 位 .NET Framework 4.x C# 编译器生成带版本号的模拟程序，并通过 Windows PowerShell 实测文件原子替换。
 
 ## 源码与许可证
 
