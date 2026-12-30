@@ -1,0 +1,482 @@
+{
+  "version": "1.2.2",
+  "files": [
+    {
+      "path": "sidecars/wallpaper_panel/server.py",
+      "target": "3d85699f2564cf739eae06a4e240e05ce42cd9739b7cd0196107b8525afd82b7",
+      "steps": [
+        {
+          "from": "38615d174ad3368a2c7b3e65e7bca9e204f9cdca62ab672397ce31a8f552f537",
+          "to": "3d85699f2564cf739eae06a4e240e05ce42cd9739b7cd0196107b8525afd82b7",
+          "changes": [
+            {
+              "line": 1388,
+              "before": [
+                "",
+                "",
+                "def open_media_with_default_app(target):",
+                "    try:",
+                "        if not os.path.isfile(target):"
+              ],
+              "after": [
+                "",
+                "",
+                "def open_with_default_app(target):",
+                "    try:",
+                "        if not os.path.isfile(target):"
+              ]
+            },
+            {
+              "line": 1400,
+              "before": [
+                "    except Exception as error:",
+                "        return False, str(error)",
+                "",
+                ""
+              ],
+              "after": [
+                "    except Exception as error:",
+                "        return False, str(error)",
+                "",
+                "",
+                "WINDOWS_LAUNCHABLE_EXTENSIONS = frozenset(\"\"\"",
+                "    .ade .adp .apk .app .application .appref-ms .appx .appxbundle .asp .aspx",
+                "    .bat .chm .cmd .com .cpl .crt .dll .exe .fxp .gadget .hta .htc .inf .ins",
+                "    .isp .jar .jnlp .js .jse .lnk .mde .msc .msi .msix .msixbundle .msp .mst",
+                "    .ocx .pif .pl .ps1 .ps1xml .psc1 .psc2 .py .pyw .reg .scf .scr .sct",
+                "    .sh .shb .shs .url .vb .vbe .vbs .vhd .vhdx .website .ws .wsc .wsf .wsh",
+                "\"\"\".split())",
+                "",
+                "",
+                "def resolve_windows_document(target):",
+                "    if not isinstance(target, str) or not re.fullmatch(r\"[A-Za-z]:[\\\\/][^:<>\\\"|?*\\x00-\\x1f]+\", target):",
+                "        return False, (400, \"需要本地文件的绝对路径\")",
+                "    try:",
+                "        resolved = os.path.realpath(target, strict=True)",
+                "        if not re.match(r\"^[A-Za-z]:[\\\\/]\", resolved) or not os.path.isfile(resolved):",
+                "            return False, (400, \"路径必须指向本地文件\")",
+                "        for filename in (target, resolved):",
+                "            ext = os.path.splitext(filename.rstrip(\" .\"))[1].lower()",
+                "            if ext in WINDOWS_LAUNCHABLE_EXTENSIONS:",
+                "                return False, (403, \"可执行文件、脚本和快捷方式请在文件夹中查看\")",
+                "        return True, resolved",
+                "    except (OSError, ValueError):",
+                "        return False, (404, \"找不到该文件，或当前没有访问权限\")",
+                "",
+                ""
+              ]
+            },
+            {
+              "line": 2826,
+              "before": [
+                "            return",
+                "",
+                "        if path == \"/api/update/check\":",
+                "            try:"
+              ],
+              "after": [
+                "            return",
+                "",
+                "        if path == \"/api/open-local-file\":",
+                "            payload = self._read_json()",
+                "            target = payload.get(\"path\") if isinstance(payload, dict) else None",
+                "            valid, resolved = resolve_windows_document(target)",
+                "            if not valid:",
+                "                status, error = resolved",
+                "                self._json(status, {\"ok\": False, \"error\": error})",
+                "                return",
+                "            opened, error = open_with_default_app(resolved)",
+                "            self._json(200 if opened else 500, {\"ok\": opened, \"error\": error})",
+                "            return",
+                "",
+                "        if path == \"/api/update/check\":",
+                "            try:"
+              ]
+            },
+            {
+              "line": 2942,
+              "before": [
+                "                return",
+                "            if action == \"open\":",
+                "                opened, err = open_media_with_default_app(entry[\"path\"])",
+                "                if not opened:",
+                "                    self._json(500, {\"ok\": False, \"error\": err or \"unable to launch system player\"})"
+              ],
+              "after": [
+                "                return",
+                "            if action == \"open\":",
+                "                opened, err = open_with_default_app(entry[\"path\"])",
+                "                if not opened:",
+                "                    self._json(500, {\"ok\": False, \"error\": err or \"unable to launch system player\"})"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "scripts/ui-enhance.js",
+      "target": "9cd43e964fe97fb5d2d4ab05dc4c2d7ed934bc68e0ec3b3946e23d8da47e5285",
+      "steps": [
+        {
+          "from": "3868819cab7b696001ebeb3d11c45e1d21365828b0f05f6c9e7e09217d009644",
+          "to": "f7c0a6bd19ec236544f930598e59882a5518aa618e70c423849fe7e96a6ce8f5",
+          "changes": [
+            {
+              "line": 3792,
+              "before": [
+                "  }",
+                "",
+                "  function pathFromEvent(target) {",
+                "    let node = target;",
+                "    for (let depth = 0; node && depth < 7; depth += 1, node = node.parentElement) {",
+                "      const values = [",
+                "        node.getAttribute?.('data-path'),",
+                "        node.getAttribute?.('data-uri'),",
+                "        node.getAttribute?.('href'),",
+                "        node.getAttribute?.('title'),",
+                "        (node.innerText || '').slice(0, 500)",
+                "      ].filter(Boolean);",
+                "      for (const value of values) {",
+                "        const text = String(value);",
+                "        const fileUrl = text.match(/file:\\/\\/\\/?([A-Za-z]:[\\\\/][^\\n\\r\"'<>]+|\\/[^\\n\\r\"'<>]+)/i);",
+                "        if (fileUrl) return fileUrl[1].replace(/\\//g, '\\\\');",
+                "        const winPath = text.match(/[A-Za-z]:[\\\\/][^\\n\\r\"'<>|]+?\\.[A-Za-z0-9]{1,10}/);",
+                "        if (winPath) return winPath[0].replace(/[),.;]+$/, '');",
+                "      }",
+                "    }"
+              ],
+              "after": [
+                "  }",
+                "",
+                "  function localPathFromFileUri(uri) {",
+                "    try {",
+                "      const url = new URL(uri);",
+                "      if (url.protocol === 'file:' && !url.hostname && /^\\/[A-Za-z]:\\//.test(url.pathname)) {",
+                "        return decodeURIComponent(url.pathname.slice(1)).replace(/\\//g, '\\\\');",
+                "      }",
+                "    } catch (error) {}",
+                "    return null;",
+                "  }",
+                "",
+                "  function pathFromEvent(target) {",
+                "    let node = target;",
+                "    for (let depth = 0; node && depth < 7; depth += 1, node = node.parentElement) {",
+                "      for (const attribute of ['data-path', 'data-uri', 'href']) {",
+                "        const value = node.getAttribute?.(attribute)?.trim();",
+                "        if (!value) continue;",
+                "        if (/^[A-Za-z]:[\\\\/][^\\r\\n\"<>|]+$/.test(value)) return value;",
+                "        const localPath = localPathFromFileUri(value);",
+                "        if (localPath) return localPath;",
+                "      }",
+                "      const labels = [",
+                "        node.getAttribute?.('title'),",
+                "        (node.innerText || '').slice(0, 500)",
+                "      ].filter(Boolean);",
+                "      for (const label of labels) {",
+                "        const fileUri = label.match(/file:\\/\\/\\/[A-Za-z]:\\/[^\\n\\r\"'<>|]+\\.[A-Za-z0-9]{1,16}(?![A-Za-z0-9])/i);",
+                "        const localPath = fileUri && localPathFromFileUri(fileUri[0]);",
+                "        if (localPath) return localPath;",
+                "        const winPath = label.match(/[A-Za-z]:[\\\\/][^\\n\\r\"'<>|]+\\.[A-Za-z0-9]{1,16}(?![A-Za-z0-9])/);",
+                "        if (winPath) return winPath[0];",
+                "      }",
+                "    }"
+              ]
+            },
+            {
+              "line": 3814,
+              "before": [
+                "",
+                "  function fileUri(path) {",
+                "    return 'file:///' + String(path).replace(/\\\\/g, '/').replace(/^\\/+/, '');",
+                "  }",
+                ""
+              ],
+              "after": [
+                "",
+                "  function fileUri(path) {",
+                "    return 'file:///' + String(path).replace(/\\\\/g, '/').split('/').map((part, index) => index ? encodeURIComponent(part) : part).join('/');",
+                "  }",
+                ""
+              ]
+            },
+            {
+              "line": 3874,
+              "before": [
+                "    }",
+                "    if (selected === 'open') {",
+                "      const ideUrl = 'antigravity-ide://file/' + path.replace(/\\\\/g, '/').replace(/^\\/+/, '');",
+                "      try {",
+                "        await native.openExternal(ideUrl);",
+                "        showToast('正在打开文件');",
+                "      } catch (error) {",
+                "        showToast('打开文件失败');",
+                "      }",
+                "    }"
+              ],
+              "after": [
+                "    }",
+                "    if (selected === 'open') {",
+                "      try {",
+                "        await sidecarJson('/api/open-local-file', { path });",
+                "        showToast('已使用系统默认程序打开');",
+                "      } catch (error) {",
+                "        showToast('打开文件失败：' + error.message);",
+                "      }",
+                "    }"
+              ]
+            },
+            {
+              "line": 3888,
+              "before": [
+                "    window.__agFileContextMenuBound = true;",
+                "    lifecycle.addListener(document, 'contextmenu', (event) => {",
+                "      if (event.defaultPrevented) return;",
+                "      if (event.target.closest?.('#antigravity\\\\.agentSidePanelInputBox, [role=\"menu\"], input, textarea')) return;",
+                "      const path = pathFromEvent(event.target);"
+              ],
+              "after": [
+                "    window.__agFileContextMenuBound = true;",
+                "    lifecycle.addListener(document, 'contextmenu', (event) => {",
+                "      if (!event.isTrusted || event.defaultPrevented) return;",
+                "      if (event.target.closest?.('#antigravity\\\\.agentSidePanelInputBox, [role=\"menu\"], input, textarea')) return;",
+                "      const path = pathFromEvent(event.target);"
+              ]
+            }
+          ]
+        },
+        {
+          "from": "f7c0a6bd19ec236544f930598e59882a5518aa618e70c423849fe7e96a6ce8f5",
+          "to": "5664dacc8279c518f8a7d81c016d798c4b8b2a584afc64c520dcc5e8fa43d3d5",
+          "changes": [
+            {
+              "line": 2,
+              "before": [
+                "  'use strict';",
+                "",
+                "  const UI_VERSION = '6.0.4';",
+                "  // 同一页面只允许一套实例：相同版本复用并刷新；版本升级时先释放旧实例再热装载。",
+                "  const prevInstalled = Boolean(window.__agExtendedUiInstalled);"
+              ],
+              "after": [
+                "  'use strict';",
+                "",
+                "  const UI_VERSION = '6.0.5';",
+                "  // 同一页面只允许一套实例：相同版本复用并刷新；版本升级时先释放旧实例再热装载。",
+                "  const prevInstalled = Boolean(window.__agExtendedUiInstalled);"
+              ]
+            },
+            {
+              "line": 5073,
+              "before": [
+                "        event.stopPropagation();",
+                "        closeUnifiedContextMenu();",
+                "        void openSidebarRowContextMenu(sidebarRow, event.clientX, event.clientY);",
+                "        return;",
+                "      }"
+              ],
+              "after": [
+                "        event.stopPropagation();",
+                "        closeUnifiedContextMenu();",
+                "        // Context Viewer mounts its menu synchronously in a later capture listener.",
+                "        lifecycle.setTimeout(() => {",
+                "          const viewerHost = document.getElementById('ag-context-menu-hub-host');",
+                "          const viewerMenu = (viewerHost?.shadowRoot || viewerHost)",
+                "            ?.querySelector('[data-testid=\"ag-sidebar-session-context-menu\"]');",
+                "          if (!viewerMenu && sidebarRow.isConnected) {",
+                "            void openSidebarRowContextMenu(sidebarRow, event.clientX, event.clientY);",
+                "          }",
+                "        }, 0);",
+                "        return;",
+                "      }"
+              ]
+            }
+          ]
+        },
+        {
+          "from": "5664dacc8279c518f8a7d81c016d798c4b8b2a584afc64c520dcc5e8fa43d3d5",
+          "to": "9cd43e964fe97fb5d2d4ab05dc4c2d7ed934bc68e0ec3b3946e23d8da47e5285",
+          "changes": [
+            {
+              "line": 2,
+              "before": [
+                "  'use strict';",
+                "",
+                "  const UI_VERSION = '6.0.5';",
+                "  // 同一页面只允许一套实例：相同版本复用并刷新；版本升级时先释放旧实例再热装载。",
+                "  const prevInstalled = Boolean(window.__agExtendedUiInstalled);"
+              ],
+              "after": [
+                "  'use strict';",
+                "",
+                "  const UI_VERSION = '6.0.6';",
+                "  // 同一页面只允许一套实例：相同版本复用并刷新；版本升级时先释放旧实例再热装载。",
+                "  const prevInstalled = Boolean(window.__agExtendedUiInstalled);"
+              ]
+            },
+            {
+              "line": 3802,
+              "before": [
+                "  }",
+                "",
+                "  function pathFromEvent(target) {",
+                "    let node = target;"
+              ],
+              "after": [
+                "  }",
+                "",
+                "  function explicitLocalFilePath(target) {",
+                "    const chip = target?.closest?.('[data-uri^=\"file://\"], [data-path], [data-file-path], [data-local-path], a[href^=\"file://\"]')",
+                "      || target?.closest?.('a, button, [role=\"link\"], [role=\"button\"], span[title], code');",
+                "    if (!chip || /^(?:https?|mailto|tel):/i.test(chip.closest('a[href]')?.getAttribute('href') || '')) return null;",
+                "    for (const value of [chip.getAttribute('data-uri'), chip.getAttribute('href'), chip.getAttribute('data-file-path'),",
+                "      chip.getAttribute('data-local-path'), chip.getAttribute('data-path'), chip.getAttribute('title'), chip.textContent]) {",
+                "      const text = value?.trim();",
+                "      if (!text) continue;",
+                "      const decoded = localPathFromFileUri(text) || text;",
+                "      const path = decoded.replace(/:\\d+(?::\\d+)?(?:-\\d+(?::\\d+)?)?$/, '');",
+                "      if (/^[A-Za-z]:[\\\\/][^:<>\"|?*\\r\\n]+$/.test(path)) return path;",
+                "    }",
+                "    return null;",
+                "  }",
+                "",
+                "  function pathFromEvent(target) {",
+                "    let node = target;"
+              ]
+            },
+            {
+              "line": 3849,
+              "before": [
+                "  }",
+                "",
+                "  async function openFileContextMenu(event, path) {",
+                "    const native = window.electronNative;",
+                "    if (!native?.showContextMenu) {"
+              ],
+              "after": [
+                "  }",
+                "",
+                "  async function openFileWithDefaultApp(path) {",
+                "    try {",
+                "      await sidecarJson('/api/open-local-file', { path });",
+                "      showToast('已使用系统默认程序打开');",
+                "    } catch (error) {",
+                "      showToast('打开文件失败：' + error.message);",
+                "    }",
+                "  }",
+                "",
+                "  function attachViewerFileOpen(menu, path) {",
+                "    const reveal = menu.querySelector('[data-testid=\"ag-cm-reveal-file\"]');",
+                "    if (!reveal || menu.querySelector('[data-testid=\"ag-cm-open-file-default\"]')) return;",
+                "    const open = document.createElement('button');",
+                "    open.type = 'button';",
+                "    open.className = reveal.className;",
+                "    open.setAttribute('role', 'menuitem');",
+                "    open.setAttribute('data-testid', 'ag-cm-open-file-default');",
+                "    open.innerHTML = '<span class=\"ag-cm-item-icon\" aria-hidden=\"true\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M13 5h6v6m0-6-9 9m6-1v5H5V7h5\"/></svg></span><span class=\"ag-cm-item-label\"></span>';",
+                "    open.querySelector('.ag-cm-item-label').textContent = '打开文件';",
+                "    open.addEventListener('click', (event) => {",
+                "      if (!event.isTrusted) return;",
+                "      menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, composed: true, cancelable: true }));",
+                "      void openFileWithDefaultApp(path);",
+                "    });",
+                "    menu.insertBefore(open, reveal);",
+                "    const rect = menu.getBoundingClientRect();",
+                "    if (rect.bottom > window.innerHeight - 8) menu.style.top = Math.max(8, window.innerHeight - rect.height - 8) + 'px';",
+                "  }",
+                "",
+                "  async function openFileContextMenu(path) {",
+                "    const native = window.electronNative;",
+                "    if (!native?.showContextMenu) {"
+              ]
+            },
+            {
+              "line": 3855,
+              "before": [
+                "      return;",
+                "    }",
+                "    event.preventDefault();",
+                "    event.stopPropagation();",
+                "",
+                "    const items = [",
+                "      { id: 'open', label: '打开文件' },"
+              ],
+              "after": [
+                "      return;",
+                "    }",
+                "    const items = [",
+                "      { id: 'open', label: '打开文件' },"
+              ]
+            },
+            {
+              "line": 3888,
+              "before": [
+                "    }",
+                "    if (selected === 'open') {",
+                "      try {",
+                "        await sidecarJson('/api/open-local-file', { path });",
+                "        showToast('已使用系统默认程序打开');",
+                "      } catch (error) {",
+                "        showToast('打开文件失败：' + error.message);",
+                "      }",
+                "    }",
+                "  }"
+              ],
+              "after": [
+                "    }",
+                "    if (selected === 'open') {",
+                "      await openFileWithDefaultApp(path);",
+                "    }",
+                "  }"
+              ]
+            },
+            {
+              "line": 3900,
+              "before": [
+                "    if (window.__agFileContextMenuBound) return;",
+                "    window.__agFileContextMenuBound = true;",
+                "    lifecycle.addListener(document, 'contextmenu', (event) => {",
+                "      if (!event.isTrusted || event.defaultPrevented) return;",
+                "      if (event.target.closest?.('#antigravity\\\\.agentSidePanelInputBox, [role=\"menu\"], input, textarea')) return;",
+                "      const path = pathFromEvent(event.target);",
+                "      if (!path) return;",
+                "      void openFileContextMenu(event, path);",
+                "    }, true);",
+                "  }",
+                ""
+              ],
+              "after": [
+                "    if (window.__agFileContextMenuBound) return;",
+                "    window.__agFileContextMenuBound = true;",
+                "    const handleFileContextMenu = (event) => {",
+                "      if (!event.isTrusted || event.defaultPrevented || event.shiftKey) return;",
+                "      const target = event.target;",
+                "      if (target.closest?.('#antigravity\\\\.agentSidePanelInputBox, [data-testid=\"conversation-row-sidebar\"], [data-testid=\"project-header-container\"], #ag-context-menu-hub-host, [role=\"menu\"], [contenteditable=\"true\"], input, textarea')) return;",
+                "      if (/^(?:https?|mailto|tel):/i.test(target.closest?.('a[href]')?.getAttribute('href') || '')) return;",
+                "      const explicitPath = explicitLocalFilePath(target);",
+                "      const path = explicitPath || (event.currentTarget === document ? pathFromEvent(target) : null);",
+                "      if (!path) return;",
+                "      const oldHost = document.getElementById('ag-context-menu-hub-host');",
+                "      event.preventDefault();",
+                "      lifecycle.setTimeout(() => {",
+                "        const host = document.getElementById('ag-context-menu-hub-host');",
+                "        const menu = host !== oldHost && host?.shadowRoot?.querySelector('[data-testid=\"ag-file-link-context-menu\"]');",
+                "        if (menu) {",
+                "          if (explicitPath) attachViewerFileOpen(menu, explicitPath);",
+                "          return;",
+                "        }",
+                "        if (target.isConnected) void openFileContextMenu(path);",
+                "      }, 0);",
+                "    };",
+                "    lifecycle.addListener(window, 'contextmenu', handleFileContextMenu, true);",
+                "    lifecycle.addListener(document, 'contextmenu', handleFileContextMenu, true);",
+                "  }",
+                ""
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

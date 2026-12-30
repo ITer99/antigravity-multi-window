@@ -11,7 +11,8 @@ const { readArchive, replacePackedFiles } = require('./asar.cjs');
 
 const suite = process.platform === 'win32' ? test : test.skip;
 const systemTemp = fs.realpathSync(os.tmpdir());
-const fixtureFiles = ['asar.cjs', 'host.cjs', 'preload.cjs', 'stage.cjs', 'install.ps1', 'auto-patch.ps1'];
+const fixtureFiles = ['asar.cjs', 'host.cjs', 'preload.cjs', 'stage.cjs', 'install.ps1', 'auto-patch.ps1',
+  'file-open-patch.cjs', 'file-open-profile.json', 'install-file-open.ps1'];
 const oldVersion = '2.40.0';
 const newVersion = '2.43.1';
 const windowsPowerShellEnv = Object.fromEntries(Object.entries(process.env)
@@ -83,7 +84,7 @@ function fixture() {
   // Explicitly simulate process state and a single post-swap verification fault.
   // Both scripts still use the real Windows file replacement on this fixture.
   const runner = path.join(repo, 'run.ps1');
-  fs.writeFileSync(runner, String.raw`param([switch]$Restore, [switch]$Watch, [switch]$FailAfterSwap, [switch]$OpenDuringInstall)
+  fs.writeFileSync(runner, String.raw`param([switch]$Restore, [switch]$Watch, [switch]$FailAfterSwap, [switch]$OpenDuringInstall, [switch]$FailFileOpenAfterSwap)
 $ErrorActionPreference = 'Stop'
 $app = Join-Path $PSScriptRoot 'app'
 $global:fixtureArchive = Join-Path $app 'resources\app.asar'
@@ -96,7 +97,10 @@ function Get-Process {
     $global:fixtureChecks++
     if ([IO.File]::Exists((Join-Path $PSScriptRoot 'running')) -or ($global:fixtureOpenDuringInstall -and $global:fixtureChecks -eq 3)) { @{ Name = $Name } }
 }
-if ($FailAfterSwap) {
+if ($FailFileOpenAfterSwap) {
+    $global:fixtureArchive = Join-Path $PSScriptRoot 'plugins\antigravity-custom-wallpaper\scripts\ui-enhance.js'
+}
+if ($FailAfterSwap -or $FailFileOpenAfterSwap) {
     $global:fixtureOriginal = (Get-FileHash -LiteralPath $global:fixtureArchive).Hash
     $global:fixtureFailAfterSwap = $true
     function Get-FileHash {
@@ -115,6 +119,7 @@ if ($FailAfterSwap) {
 }
 $parameters = @{ AppDirectory = $app; PollSeconds = 1 }
 if ($Restore) { $parameters.Restore = $true }
+else { $parameters.PluginsDirectory = Join-Path $PSScriptRoot 'plugins' }
 if ($Watch) { $parameters.Watch = $true }
 try { & (Join-Path $PSScriptRoot 'auto-patch.ps1') @parameters }
 catch { [Console]::Error.WriteLine($_.ScriptStackTrace); throw }
@@ -124,7 +129,34 @@ catch { [Console]::Error.WriteLine($_.ScriptStackTrace); throw }
   const invoke = flags => spawnSync('powershell.exe', [...args, ...flags], {
     encoding: 'utf8', env: windowsPowerShellEnv, timeout: 15000,
   });
-  return { archive, backup, invoke, args, originals, resources, running, useVersion, writeProfiles };
+  return { repo, archive, backup, invoke, args, originals, resources, running, useVersion, writeProfiles };
+}
+
+function starlightFixture(f) {
+  const plugin = path.join(f.repo, 'plugins', 'antigravity-custom-wallpaper');
+  const files = [
+    { name: 'sidecars/wallpaper_panel/server.py', original: '# stock server\n', updated: '# server with open handler\n' },
+    { name: 'scripts/ui-enhance.js', original: '// stock menu\n', updated: '// menu with open item\n' },
+  ].map(file => ({ ...file, path: path.join(plugin, file.name) }));
+  for (const file of files) {
+    fs.mkdirSync(path.dirname(file.path), { recursive: true });
+    fs.writeFileSync(file.path, file.original.replace(/\n/g, '\r\n'));
+  }
+  const manifest = path.join(plugin, 'plugin.json');
+  const version = '1.2.2';
+  const originalProfile = path.join(f.repo, 'file-open-profile.json');
+  const profile = { version, files: files.map(file => ({ path: file.name, target: hash(file.updated),
+    steps: [{ from: hash(file.original), to: hash(file.updated),
+      changes: [{ line: 1, before: [file.original.trimEnd()], after: [file.updated.trimEnd()] }] }],
+  })) };
+  fs.writeFileSync(originalProfile, JSON.stringify(profile));
+  const setVersion = version => fs.writeFileSync(manifest, JSON.stringify({ name: 'antigravity-custom-wallpaper', version }));
+  setVersion(version);
+  return { files, setVersion };
+}
+
+function assertFileOpenState(plugin, state) {
+  for (const file of plugin.files) assert.equal(fs.readFileSync(file.path, 'utf8'), file[state].replace(/\n/g, '\r\n'));
 }
 
 function output(result) {
@@ -304,4 +336,85 @@ suite('foreground watch detects a later update and stops on an unsupported versi
   assert.notEqual(status, 0, transcript);
   assert.match(transcript, /9\.0\.0 has no verified auto-patch profile/);
   assert.equal(hashFile(f.archive), hash(asarFixture('9.0.0')));
+});
+
+suite('repairs stock Starlight files, validates backups and skips a repeat without changing either file', () => {
+  const f = fixture();
+  const plugin = starlightFixture(f);
+  const installed = f.invoke([]);
+  assert.equal(installed.status, 0, output(installed));
+  assert.match(output(installed), /Installed and verified the Starlight file-open repair/);
+  assertFileOpenState(plugin, 'updated');
+  const backups = path.join(f.repo, 'build', 'file-open-backups');
+  const [location] = fs.readdirSync(backups);
+  for (const file of plugin.files) {
+    const original = file.original.replace(/\n/g, '\r\n');
+    const backup = path.join(backups, location, `${file.name}.multi-window-${hash(original).slice(0, 12)}.bak`);
+    assert.equal(hashFile(backup), hash(original));
+  }
+  const times = plugin.files.map(file => fs.statSync(file.path).mtimeMs);
+  const repeat = f.invoke([]);
+  assert.equal(repeat.status, 0, output(repeat));
+  assert.doesNotMatch(output(repeat), /Installed and verified the Starlight file-open repair/);
+  assert.deepEqual(plugin.files.map(file => fs.statSync(file.path).mtimeMs), times);
+});
+
+suite('stops before changing either component for an unknown Starlight version or altered script', () => {
+  const f = fixture();
+  const plugin = starlightFixture(f);
+  plugin.setVersion('1.2.3');
+  const unsupported = f.invoke([]);
+  assert.notEqual(unsupported.status, 0);
+  assert.match(output(unsupported), /Unsupported Starlight plugin version/);
+  assertFileOpenState(plugin, 'original');
+  plugin.setVersion('1.2.2');
+  fs.appendFileSync(plugin.files[1].path, '// local edit\r\n');
+  const unknown = f.invoke([]);
+  assert.notEqual(unknown.status, 0);
+  assert.match(output(unknown), /Unknown file-open patch input/);
+  assert.match(fs.readFileSync(plugin.files[1].path, 'utf8'), /local edit/);
+  assert.equal(fs.readFileSync(plugin.files[0].path, 'utf8'), plugin.files[0].original.replace(/\n/g, '\r\n'));
+  assert.equal(hashFile(f.archive), hash(f.originals[oldVersion]));
+});
+
+suite('rolls both Starlight files back on post-swap verification failure in the second file', () => {
+  const f = fixture();
+  const plugin = starlightFixture(f);
+  const result = f.invoke(['-FailFileOpenAfterSwap']);
+  assert.notEqual(result.status, 0);
+  assert.match(output(result), /Replaced files were restored and verified/);
+  assertFileOpenState(plugin, 'original');
+  for (const file of plugin.files) {
+    assert.deepEqual(fs.readdirSync(path.dirname(file.path)).filter(name => /\.(tmp|old)$/.test(name)), []);
+  }
+});
+
+suite('watch repairs a plugin-only overwrite after a normal exit, leaving the active ASAR byte-identical', async () => {
+  const f = fixture();
+  const plugin = starlightFixture(f);
+  let phase = 0;
+  let installedHash;
+  const { status, transcript } = await runUntil(f, ['-Watch'], logs => {
+    const repairs = (logs.match(/Installed and verified the Starlight file-open repair/g) || []).length;
+    if (phase === 0 && repairs === 1) {
+      phase = 1;
+      installedHash = hashFile(f.archive);
+      fs.writeFileSync(f.running, 'running');
+      const ui = plugin.files[1];
+      fs.writeFileSync(ui.path, ui.original.replace(/\n/g, '\r\n'));
+    } else if (phase === 1 && logs.includes('Waiting for a normal exit')) {
+      phase = 2;
+      assert.match(fs.readFileSync(plugin.files[1].path, 'utf8'), /stock menu/);
+      fs.unlinkSync(f.running);
+    } else if (phase === 2 && repairs === 2) {
+      phase = 3;
+      assert.equal(hashFile(f.archive), installedHash);
+      assertFileOpenState(plugin, 'updated');
+      plugin.setVersion('1.2.3');
+    }
+  });
+  assert.equal(phase, 3, transcript);
+  assert.notEqual(status, 0, transcript);
+  assert.match(transcript, /Unsupported Starlight plugin version/);
+  assert.equal((transcript.match(/Installed\. Original backup/g) || []).length, 1);
 });
